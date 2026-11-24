@@ -1352,30 +1352,35 @@ function vStok(el) {
       ${lewat.length ? `<details style="margin-top:12px"><summary class="samar" style="cursor:pointer;font-size:13px">${lewat.length} nama ditandai bukan barang stok (beli langsung dijual)</summary><div class="pil-baris" style="margin-top:8px">${lewat.map(k => `<span class="pil">${esc(k)} <button type="button" class="samar" data-kembalistok="${esc(k)}" style="background:none;border:0;cursor:pointer;font:inherit;font-size:12px;text-decoration:underline;padding:0 0 0 4px">kembalikan</button></span>`).join('')}</div></details>` : ''}</section>`; })()}
   <section class="bagian kartu" data-st="belanja">
     <span class="label">Catat belanja barang</span>
-    <p class="samar" style="font-size:12.5px;margin:6px 0 0">Ketik nama barang (muncul saran), jumlah, harga beli, dan supplier. Belanja menambah stok dan tercatat di tab Barang masuk.</p>
+    <p class="samar" style="font-size:12.5px;margin:6px 0 0">Ketik nama barang (muncul saran). Barang stok: belanjanya menambah stok gudang dan tercatat di tab Barang masuk. Barang baru: pilih dulu mau masuk stok gudang atau langsung diantar ke dapur.</p>
     <div class="grid g3" style="margin-top:12px">
       <label class="isian" style="grid-column:span 2">Barang<input id="bBarang" list="dlStok" autocomplete="off" placeholder="ketik nama barang, pilih dari saran atau tulis barang baru"><span id="bInfo" class="samar" style="font-weight:500;font-size:12px"></span></label>
-      <datalist id="dlStok">${pilihan.map(b => `<option value="${esc(b.nama)}">${esc(b.satuan)}</option>`).join('')}</datalist>
+      <datalist id="dlStok">${pilihan.map(b => `<option value="${esc(b.nama)}">stok · ${esc(b.satuan)}</option>`).join('')}${S.induk ? INDUK().barang.filter(b => b.jenis === 'langsung').map(b => `<option value="${esc(b.nama)}">beli langsung jual · ${esc(b.satuan || '')}</option>`).join('') : ''}</datalist>
       <label class="isian">Tanggal<input type="date" id="bTgl" value="${hIni}"></label>
-      <label class="isian">Jumlah<input type="number" id="bJml" inputmode="decimal" step="any" min="0" placeholder="0"></label>
+      <label class="isian hanya-belanja">Jumlah<input type="number" id="bJml" inputmode="decimal" step="any" min="0" placeholder="0"></label>
       <label class="isian" id="bSatBungkus" hidden>Satuan belanja<select id="bSat"></select></label>
-      <label class="isian">Harga beli per satuan (modal)<input type="number" id="bHarga" data-rp inputmode="numeric" min="0"></label>
-      <label class="isian">Supplier / tempat belanja<input id="bTempat" list="dlSupplier" autocomplete="off" placeholder="mis. Toko Ahong, pasar Flamboyan"></label>
+      <label class="isian hanya-belanja">Harga beli per satuan (modal)<input type="number" id="bHarga" data-rp inputmode="numeric" min="0"></label>
+      <label class="isian hanya-belanja">Supplier / tempat belanja<input id="bTempat" list="dlSupplier" autocomplete="off" placeholder="mis. Toko Ahong, pasar Flamboyan"></label>
       <datalist id="dlSupplier">${[...new Set(STOK.gerak.filter(x => x.jenis === 'beli' && x.tempat).sort((a, c) => (c.dibuat || c.tgl).localeCompare(a.dibuat || a.tgl)).map(x => x.tempat.trim()))].map(t => `<option value="${esc(t)}">`).join('')}</datalist>
-      <label class="isian">Parkir atau ongkos saat belanja (Rp)<input type="number" id="bParkir" data-rp inputmode="numeric" min="0" placeholder="boleh kosong"></label>
-      <label class="isian">Pembayaran ke supplier<select id="bBayar"><option value="lunas">Sudah lunas</option><option value="belum">Belum lunas (utang)</option></select></label>
+      <label class="isian hanya-belanja">Parkir atau ongkos saat belanja (Rp)<input type="number" id="bParkir" data-rp inputmode="numeric" min="0" placeholder="boleh kosong"></label>
+      <label class="isian hanya-belanja">Pembayaran ke supplier<select id="bBayar"><option value="lunas">Sudah lunas</option><option value="belum">Belum lunas (utang)</option></select></label>
     </div>
     <div id="formBaru" hidden style="margin-top:12px;padding:12px;border:1px dashed var(--garis2);border-radius:14px">
       <span class="label">Barang baru</span>
+      ${S.induk ? `<p style="margin:8px 0 6px;font-weight:600">Barang ini mau disimpan di mana?</p><div class="pil-baris" id="nbJenis"><button type="button" class="pil aktif" data-nbjenis="stok">Masuk stok gudang</button><button type="button" class="pil" data-nbjenis="langsung">Langsung diantar ke dapur (tidak nge-stok)</button></div><p class="samar" id="nbJenisKet" style="font-size:12.5px;margin:6px 0 0"></p>` : ''}
       <div class="grid g3" style="margin-top:8px">
         <label class="isian">Kategori <span class="samar" style="font-weight:400">(pilih atau ketik baru)</span><input id="nbKat" list="dlKat" placeholder="terisi otomatis dari nama"></label>
         <label class="isian">Satuan<input id="nbSat" placeholder="kg, papan, karung"></label>
-        <label class="isian">Stok minimum<input type="number" id="nbMin" step="any" value="0"></label>
-        ${S.induk ? '<label class="isian" style="grid-column:1/-1">Kemasan <span class="samar" style="font-weight:400">(mis. dus 36 kalau satuannya renteng; boleh kosong)</span><input id="nbKemasan" placeholder="dus 36"></label>' : ''}
+        <label class="isian hanya-stok">Stok minimum<input type="number" id="nbMin" step="any" value="0"></label>
+        ${S.induk ? '<label class="isian hanya-stok" style="grid-column:1/-1">Kemasan <span class="samar" style="font-weight:400">(mis. dus 36 kalau satuannya renteng; boleh kosong)</span><input id="nbKemasan" placeholder="dus 36"></label>' : ''}
       </div>
       <datalist id="dlKat">${(S.induk ? daftarKategori() : Object.keys(kat)).map(k => `<option value="${esc(k)}">`).join('')}</datalist>
-      ${S.induk ? `<div style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--garis2);display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="tombol kecil" id="bJadiLangsungBaru">Tidak nge-stok: daftarkan sebagai barang beli langsung jual</button><span class="samar" style="font-size:12px">Untuk barang yang dibeli lalu langsung diantar ke dapur. Hanya nama dan satuannya yang didaftarkan; stok gudang tidak berubah dan belanja tidak dicatat.</span></div>` : ''}
     </div>
+    ${S.induk ? `<div id="formJadiStok" hidden style="margin-top:12px;padding:12px;border:1px dashed var(--garis2);border-radius:14px">
+      <span class="label">Mulai disimpan di gudang</span>
+      <p class="samar" id="jsKet" style="font-size:12.5px;margin:6px 0 0"></p>
+      <div class="grid g3" style="margin-top:8px"><label class="isian">Satuan stok<input id="jsSat" placeholder="bungkus, kg, pcs"></label><label class="isian" style="grid-column:span 2">Kemasan <span class="samar" style="font-weight:400">(mis. dus 20 kalau 1 dus isi 20 bungkus; boleh kosong)</span><input id="jsKemasan" placeholder="dus 20"></label></div>
+      <p class="samar" style="font-size:12px;margin:8px 0 0">Mulai tanggal belanja ini, invoice yang memakai barang ini memotong stok gudang. Invoice sebelumnya tetap dihitung beli langsung jual.</p></div>` : ''}
     <div class="pil-baris" style="margin-top:12px" id="bRingkas"></div>
     <div class="baris-aksi" style="margin-top:12px"><button class="tombol utama" id="bSimpanBelanja">Simpan belanja</button></div>
   </section>
@@ -1457,20 +1462,32 @@ function vStok(el) {
   const faktorBelanja = b => b && $('#bSat', el).value ? (faktorB(b, $('#bSat', el).value) || 1) : 1;
   const isiSatuan = b => { const K = b ? kemasanB(b) : []; $('#bSatBungkus', el).hidden = !K.length;
     $('#bSat', el).innerHTML = b && K.length ? [b.satuan, ...K.map(k => k.satuan)].map(x => `<option value="${esc(x)}">${esc(x)}${faktorB(b, x) !== 1 ? ' (isi ' + esc(angkaStok(faktorB(b, x))) + ' ' + esc(b.satuan) + ')' : ''}</option>`).join('') : ''; };
-  const segarBelanja = () => { const k = pilih(), b = S.barang.find(x => x.kode === k); $('#formBaru', el).hidden = k !== '__baru';
-    const lgs = S.induk && k === '__baru' && cocokLangsung($('#bBarang', el).value);
-    $('#bInfo', el).textContent = lgs ? `${lgs.nama} terdaftar sebagai barang beli langsung jual. Kalau sekarang mau disimpan di gudang, ubah dulu jadi barang stok di daftar bawah.` : b ? `Di stok: ${S.induk ? teksStok(b) : angkaStok(b.stok) + ' ' + b.satuan}, modal terakhir ${rp(b.harga)} per ${b.satuan}` : k === '__baru' ? 'Belum ada di daftar stok: akan dibuat sebagai barang baru, isi satuan di bawah.' : '';
+  let jenisBaru = 'stok';
+  const lgsKini = () => S.induk && pilih() === '__baru' ? cocokLangsung($('#bBarang', el).value) : null;
+  // barang beli langsung jual yang akan dijadikan barang stok: satuan & kemasan dari isian kotak "Mulai disimpan di gudang"
+  const jsBarang = () => { const l = lgsKini(); return l ? { satuan: $('#jsSat', el).value.trim() || l.satuan || '', kemasan: bacaKemasan($('#jsKemasan', el).value) } : null; };
+  const isiJadiStok = l => { const f = $('#formJadiStok', el); if (!f || !l || f.dataset.kode === l.kode) return; f.dataset.kode = l.kode; $('#jsSat', el).value = l.satuan || ''; $('#jsKemasan', el).value = tulisKemasan(l); };
+  const segarBelanja = () => { const k = pilih(), b = S.barang.find(x => x.kode === k), lgs = lgsKini(), mLgs = S.induk && k === '__baru' && !lgs && jenisBaru === 'langsung';
+    $('#formBaru', el).hidden = k !== '__baru' || !!lgs; if ($('#formJadiStok', el)) $('#formJadiStok', el).hidden = !lgs;
+    $$('.hanya-belanja', el).forEach(x => { x.hidden = mLgs; }); $$('.hanya-stok', el).forEach(x => { x.hidden = mLgs; }); $('#bRingkas', el).hidden = mLgs; if (mLgs) $('#bSatBungkus', el).hidden = true;
+    $$('[data-nbjenis]', el).forEach(x => x.classList.toggle('aktif', x.dataset.nbjenis === jenisBaru));
+    if ($('#nbJenisKet', el)) $('#nbJenisKet', el).textContent = jenisBaru === 'langsung' ? 'Hanya nama dan satuannya yang didaftarkan supaya bisa dipakai di invoice. Stok gudang tidak berubah dan belanjanya tidak dicatat di sini; modalnya diambil dari harga modal di invoice.' : 'Belanjanya dicatat dan stok gudang bertambah. Saat barang ini ada di invoice, stoknya berkurang.';
+    if (lgs) $('#jsKet', el).textContent = `${lgs.nama} sekarang terdaftar sebagai barang beli langsung jual (tidak nge-stok). Isi satuan stoknya, lalu simpan: barang ini jadi barang stok dan belanja ini langsung tercatat.`;
+    $('#bSimpanBelanja', el).textContent = mLgs ? 'Daftarkan barang' : lgs ? 'Jadikan barang stok & simpan belanja' : 'Simpan belanja';
+    $('#bInfo', el).textContent = lgs ? `${lgs.nama}: barang beli langsung jual (tidak nge-stok).` : b ? `Barang stok · di stok: ${S.induk ? teksStok(b) : angkaStok(b.stok) + ' ' + b.satuan}, modal terakhir ${rp(b.harga)} per ${b.satuan}` : k === '__baru' ? (S.induk ? 'Barang baru: pilih di bawah mau masuk stok gudang atau langsung diantar ke dapur.' : 'Belum ada di daftar stok: akan dibuat sebagai barang baru, isi satuan di bawah.') : '';
     const j = +$('#bJml', el).value || 0, h = +$('#bHarga', el).value || 0, pk = +$('#bParkir', el).value || 0;
     $('#bRingkas', el).innerHTML = `<span class="pil hijau">Total belanja ${esc(rp(j * h))}</span>${pk ? `<span class="pil kunyit">Parkir/ongkos ${esc(rp(pk))} masuk Pengeluaran</span>` : ''}${b && h && b.harga && h !== +b.harga ? `<span class="pil">Modal lama ${esc(rp(b.harga))}, jadi ${esc(rp(h))}</span>` : ''}`; };
-  $('#bBarang', el).oninput = () => { const b = S.barang.find(x => x.kode === pilih()); isiSatuan(b);
+  $('#bBarang', el).oninput = () => { const b = S.barang.find(x => x.kode === pilih()); isiJadiStok(lgsKini()); isiSatuan(b || jsBarang());
     if (S.induk && !b && $('#nbKat', el) && !$('#nbKat', el).dataset.diketik) $('#nbKat', el).value = $('#bBarang', el).value.trim() ? tebakKategori($('#bBarang', el).value) : ''; if (b && !$('#bHarga', el).dataset.diketik) $('#bHarga', el).value = b.harga || ''; segarBelanja(); };
+  $$('[data-nbjenis]', el).forEach(x => x.onclick = () => { jenisBaru = x.dataset.nbjenis; segarBelanja(); });
+  ['#jsSat', '#jsKemasan'].forEach(id => { if ($(id, el)) $(id, el).oninput = () => { isiSatuan(jsBarang()); segarBelanja(); }; });
   $('#bSat', el).onchange = () => { const b = S.barang.find(x => x.kode === pilih()); if (b && !$('#bHarga', el).dataset.diketik) $('#bHarga', el).value = Math.round((b.harga || 0) * faktorBelanja(b)) || ''; segarBelanja(); };
   $('#bHarga', el).addEventListener('input', () => { $('#bHarga', el).dataset.diketik = '1'; });
   if ($('#nbKat', el)) $('#nbKat', el).addEventListener('input', e => { e.target.dataset.diketik = '1'; });
   ['#bJml', '#bHarga', '#bParkir'].forEach(id => $(id, el).oninput = segarBelanja);
   segarBelanja();
   // 12 Okt 2026: barang baru yang tidak disimpan di gudang langsung didaftarkan sebagai beli langsung jual dari form ini
-  if ($('#bJadiLangsungBaru', el)) $('#bJadiLangsungBaru', el).onclick = async () => {
+  const daftarLangsungBaru = async () => {
     const nama = $('#bBarang', el).value.trim().replace(/\s+/g, ' '), sat = $('#nbSat', el).value.trim();
     if (!nama) return pesan('Isi nama barangnya dulu.', true);
     if (!sat) return pesan('Isi satuannya dulu (misalnya kotak, liter, pcs).', true);
@@ -1478,13 +1495,17 @@ function vStok(el) {
     const baru = salinStok(); baru.induk.barang.push({ kode: 'LG-' + idBaru(), nama, jenis: 'langsung', kategori: $('#nbKat', el).value.trim().replace(/\s+/g, ' ') || tebakKategori(nama), satuan: sat, alias: '' });
     try { await simpanStok(baru); pesan(nama + ' didaftarkan sebagai barang beli langsung jual. Sekarang bisa dipakai di invoice.'); ulang(); } catch (er) { pesan(er.message, true); } };
   $('#bSimpanBelanja', el).onclick = async () => {
+    const lgs0 = lgsKini(); if (S.induk && pilih() === '__baru' && !lgs0 && jenisBaru === 'langsung') return daftarLangsungBaru();
     const jumlah = +$('#bJml', el).value || 0, harga = +$('#bHarga', el).value || 0, t = $('#bTgl', el).value, tempat = $('#bTempat', el).value.trim(), parkir = +$('#bParkir', el).value || 0;
     if (!t) return pesan('Tanggal belum diisi.', true);
     if (jumlah <= 0) return pesan('Jumlah belanja belum diisi.', true);
     if (harga <= 0) return pesan('Harga beli per satuan belum diisi.', true);
     const baru = S.induk ? salinStok() : { gerak: [...STOK.gerak], ubah: { ...STOK.ubah }, baru: [...STOK.baru] }; let kode = pilih(), nama, fk = 1;
     if (!kode) return pesan('Nama barang belum diisi.', true);
-    if (kode === '__baru') {
+    if (lgs0) { const sat = $('#jsSat', el).value.trim(); if (!sat) return pesan('Isi satuan stoknya (bungkus, kg, pcs).', true);
+      const kem = bacaKemasan($('#jsKemasan', el).value); kode = lgs0.kode; nama = lgs0.nama; fk = faktorBelanja({ satuan: sat, kemasan: kem });
+      baru.induk.barang = baru.induk.barang.map(x => x.kode === lgs0.kode ? { ...x, jenis: 'stok', stok: 0, satuan: sat, kemasan: kem, minimum: +x.minimum || 0, harga: Math.round(harga / fk * 100) / 100, kategori: x.kategori || tebakKategori(x.nama), stokSejak: t } : x);
+    } else if (kode === '__baru') {
       nama = $('#bBarang', el).value.trim().replace(/\s+/g, ' '); const sat = $('#nbSat', el).value.trim();
       if (S.induk && cocokLangsung(nama)) return pesan(nama + ' terdaftar sebagai barang beli langsung jual. Jadikan barang stok dulu di daftar bawah.', true);
       if (!sat) return pesan('Isi satuan barang baru (kg, papan, karung).', true);
@@ -3674,7 +3695,7 @@ muat().catch(e => { akar.innerHTML = `<div class="masuk"><div class="kotak"><h1>
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 // 23 Okt 2026 (pemilik: "masih tetap sama" setelah perubahan dipasang): aplikasi yang sudah terbuka/terpasang memeriksa
 // versi di server saat dibuka lagi dan tiap 5 menit. Kalau berbeda, muncul tombol "Perbarui NTA" (muat ulang tanpa salinan lama).
-const VERSI_NTA = 'mbg-v96';
+const VERSI_NTA = 'mbg-v97';
 async function cekVersiNta() { try { const t = await (await fetch('sw.js?cek=' + Date.now(), { cache: 'no-store' })).text(), v = (t.match(/mbg-v\d+/) || [])[0];
   if (!v || v === VERSI_NTA || document.getElementById('versiBaru')) return;
   const d = document.createElement('div'); d.id = 'versiBaru';
