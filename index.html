@@ -3191,7 +3191,7 @@ function editorInvoice(el) {
       </div>
       <div class="tbl-bungkus" style="margin-top:16px"><table class="ed"><thead><tr><th>No</th><th style="min-width:170px">Barang</th><th class="angka">Banyaknya</th><th>Satuan</th><th class="angka">Harga</th><th class="angka">Jumlah</th><th class="angka" title="Berapa dari banyaknya ini yang titipan: ikut ditagih ke dapur, tapi bukan omzet, tanpa modal dan fee. Pilih asalnya: dari dapur (tidak masuk ke mitra) atau ke mitra (nilainya masuk lembar mitra)">Titipan</th>${adaFee ? '<th class="angka">Fee/sat</th>' : ''}<th class="angka" title="Tidak dicetak">Modal/sat</th><th></th></tr></thead>
         <tbody id="tBaris">${v.baris.map((x, i) => barisEditor(x, i, adaFee)).join('')}</tbody></table></div>
-      <datalist id="dlBarang">${namaBarang(v.outlet).map(n => { const l = labelStokPilih(v, n); return `<option value="${esc(n)}"${l ? ` label="${esc(l)}"` : ''}>`; }).join('')}</datalist>
+      <datalist id="dlBarang">${(() => { const SK = INDUK() ? stokKini() : null; return namaBarang(v.outlet).map(n => { const l = SK ? labelStokPilih(v, n, SK) : ''; return `<option value="${esc(n)}"${l ? ` label="${esc(l)}"` : ''}>`; }).join(''); })()}</datalist>
       <div class="baris-aksi" style="margin-top:12px;justify-content:space-between">
         <span class="baris-aksi"><button class="tombol kecil" id="bTambah">+ Tambah barang</button>${adaFee ? '<button class="tombol kecil" id="bTarif" title="Isi kolom fee yang masih kosong dengan tarif terakhir">Pakai tarif fee</button>' : ''}</span>
         <label class="isian" style="flex-direction:row;align-items:center;gap:8px">Diskon %<input type="number" id="iDiskon" min="0" max="100" step="0.5" value="${esc(v.diskon || 0)}" style="width:90px"></label>
@@ -3216,7 +3216,7 @@ function editorInvoice(el) {
   </section>
   <section class="bagian"><div id="tabLembar"></div><div class="lembar" id="cetak" style="margin-top:10px"></div></section>`;
   const segar = () => {
-    const h = hitungInv(v);
+    const h = hitungInv(v), SKs = stokKini();
     // Lembar fee mitra hanya ada kalau fee diisi (pemilik: kalau fee tidak dicantumkan, fee mitra tidak dibuat).
     const adaIsiFee = adaFee && h.fee > 0; if (!adaIsiFee && v._tampil === 'fee') v._tampil = 'nota';
     $('#tabLembar').innerHTML = `<div class="tab-baris" role="tablist"><button class="tab ${!v._tampil || v._tampil === 'nota' ? 'aktif' : ''}" data-tampil="nota">Nota untuk dapur</button><button class="tab ${v._tampil === 'sj' ? 'aktif' : ''}" data-tampil="sj">Surat jalan</button>${adaIsiFee ? `<button class="tab ${v._tampil === 'fee' ? 'aktif' : ''}" data-tampil="fee">Fee untuk mitra</button>` : ''}</div>
@@ -3227,11 +3227,11 @@ function editorInvoice(el) {
     $$('[data-cakupan]', el).forEach(b => b.onclick = () => { v._cakupan = b.dataset.cakupan; segar(); });
     $('#bCetakFee').hidden = !adaIsiFee; $('#bExcelFee').hidden = !adaIsiFee; $('#bPdfFee').hidden = !adaIsiFee;
     $('#cetak').innerHTML = adaIsiFee && v._tampil === 'fee' ? lembarMitraInvoice(v) : v._tampil === 'sj' ? lembarSuratJalan(v) : lembarInvoice(v);
-    $('#ringkasInv').innerHTML = `<span class="pil hijau">Total ${esc(rp(h.total))}</span>${h.titipMitra ? `<span class="pil">Titipan mitra ${esc(rp(h.titipMitra))}: ikut ditagih, masuk ke mitra, bukan omzet</span>` : ''}${h.titipDapur ? `<span class="pil">Titipan dapur ${esc(rp(h.titipDapur))}: ikut ditagih, bukan omzet, tidak masuk ke mitra</span>` : ''}${adaFee ? `<span class="pil kunyit">Fee dapur ${esc(rp(h.fee))}</span>` : '<button type="button" class="pil" data-aktiffee style="cursor:pointer;border:1px dashed var(--kunyit)">Dapur ini tanpa fee · ketuk untuk aktifkan</button>'}${(() => { const B = stokKini().barang, lepas = lepasInvoice(B, [v]), nLewat = h.b.filter(x => qtyMilik(x) > 0 && bukanStok(x.barang)).length, nStok = h.b.filter(x => qtyMilik(x) > 0 && !bukanStok(x.barang) && cocokStok(B, x.barang, x.satuan)).length;
+    $('#ringkasInv').innerHTML = `<span class="pil hijau">Total ${esc(rp(h.total))}</span>${h.titipMitra ? `<span class="pil">Titipan mitra ${esc(rp(h.titipMitra))}: ikut ditagih, masuk ke mitra, bukan omzet</span>` : ''}${h.titipDapur ? `<span class="pil">Titipan dapur ${esc(rp(h.titipDapur))}: ikut ditagih, bukan omzet, tidak masuk ke mitra</span>` : ''}${adaFee ? `<span class="pil kunyit">Fee dapur ${esc(rp(h.fee))}</span>` : '<button type="button" class="pil" data-aktiffee style="cursor:pointer;border:1px dashed var(--kunyit)">Dapur ini tanpa fee · ketuk untuk aktifkan</button>'}${(() => { const B = SKs.barang, lepas = lepasInvoice(B, [v]), nLewat = h.b.filter(x => qtyMilik(x) > 0 && bukanStok(x.barang)).length, nStok = h.b.filter(x => qtyMilik(x) > 0 && !bukanStok(x.barang) && cocokStok(B, x.barang, x.satuan)).length;
         return lepas.length ? `<button type="button" class="pil" data-hubungstok style="cursor:pointer;border:1px dashed var(--merah);color:var(--merah)">${lepas.length} barang belum ${INDUK() ? 'terdaftar · ketuk untuk daftarkan' : 'terhubung ke stok · ketuk untuk hubungkan'}</button>` : `<span class="pil">${nStok ? `${nStok} barang mengurangi stok` : 'Tidak ada barang stok'}${nLewat ? ` · ${nLewat} ${INDUK() ? 'beli langsung jual' : 'bukan barang stok'}` : ''}</span>`; })()}${h.modal ? `<span class="pil">Modal ${esc(rp(h.modal))}</span><span class="pil ${h.laba >= 0 ? 'hijau' : 'merah'}">Untung ${esc(rp(h.laba))} · ${esc(pc(h.laba, h.omzet))}</span>` : '<span class="pil">Isi modal untuk melihat untung</span>'}`;
     $('#untungInv').innerHTML = h.modal ? htmlUntungInv(v) : '';
     $$('#tBaris tr').forEach((tr, i) => { const x = v.baris[i]; const j = tr.querySelector('[data-jumlah]'); if (j) j.textContent = x && +x.qty && +x.harga ? rp(+x.qty * +x.harga) : '-'; });
-    if (INDUK()) { const SB = stokBarisInvoice(v);
+    if (INDUK()) { const SB = stokBarisInvoice(v, SKs);
       const kode = new Set(SB.filter(r => r && !r.semuaTitip && (r.kurang || (r.habis && r.perlu > 0))).map(r => r.b.kode));
       if (kode.size) $('#ringkasInv').insertAdjacentHTML('afterbegin', `<span class="pil merah">Stok tidak cukup: ${esc([...kode].map(k => SB.find(r => r && r.b.kode === k).b.nama).join(', '))}</span>`); }
   };
@@ -3365,7 +3365,7 @@ function pilihanSatuan(nama) { const k = kunciB(nama || ''), I = INDUK(), out = 
   const lihat = new Set(); return [...out, ...SATUAN_UMUM].filter(u => { const kk = String(u).toLowerCase(); if (!u || lihat.has(kk)) return false; lihat.add(kk); return true; }); }
 const opsiSatuan = nama => pilihanSatuan(nama).map(u => `<option value="${esc(u)}">`).join('');
 // stok gudang untuk tiap baris invoice v (urutan sama dengan v.baris); null = bukan barang stok
-function stokBarisInvoice(v) { const SK = stokKini(), dulu = {}, pakai = {};
+function stokBarisInvoice(v, SK = stokKini()) { const dulu = {}, pakai = {};
   for (const g of SK.gerak) if (g.inv === v.id && g.jenis === 'keluar') dulu[g.kode] = (dulu[g.kode] || 0) + g.jumlah;
   const R = v.baris.map(x => { if (!x || !String(x.barang || '').trim()) return null; const b = cocokStok(SK.barang, x.barang, x.satuan);
     if (!b || (b.stokSejak && (v.tanggal || '') < b.stokSejak)) return null;
@@ -3374,7 +3374,7 @@ function stokBarisInvoice(v) { const SK = stokKini(), dulu = {}, pakai = {};
   return R.map(r => { if (!r) return null; const ada = bulat(r.b.stok + (dulu[r.b.kode] || 0)), perlu = bulat(pakai[r.b.kode]), sisa = bulat(ada - perlu);
     return { ...r, ada, perlu, sisa, habis: ada <= 0, kurang: perlu > 0 && perlu > ada, tipis: sisa > 0 && sisa <= (+r.b.minimum || 0) }; }); }
 // keterangan stok di daftar pilihan nama barang invoice v: stok gudang sekarang (potongan versi tersimpan nota ini dikembalikan)
-function labelStokPilih(v, nama) { if (!INDUK()) return ''; const SK = stokKini(), b = cocokStok(SK.barang, nama, ''); if (!b) return '';
+function labelStokPilih(v, nama, SK = stokKini()) { if (!INDUK()) return ''; const b = cocokStok(SK.barang, nama, ''); if (!b) return '';
   const ada = Math.round((b.stok + jmlLK(SK.gerak.filter(g => g.inv === v.id && g.jenis === 'keluar' && g.kode === b.kode), g => g.jumlah)) * 1000) / 1000;
   return ada <= 0 ? 'STOK HABIS' : 'stok ' + teksStok(b, ada) + (ada <= (+b.minimum || 0) ? ' · menipis' : ''); }
 const teksStokBaris = r => !r ? '' : r.semuaTitip ? '<span class="samar">titipan, tidak memotong stok</span>'
@@ -3718,7 +3718,7 @@ muat().catch(e => { akar.innerHTML = `<div class="masuk"><div class="kotak"><h1>
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 // 23 Okt 2026 (pemilik: "masih tetap sama" setelah perubahan dipasang): aplikasi yang sudah terbuka/terpasang memeriksa
 // versi di server saat dibuka lagi dan tiap 5 menit. Kalau berbeda, muncul tombol "Perbarui NTA" (muat ulang tanpa salinan lama).
-const VERSI_NTA = 'mbg-v99';
+const VERSI_NTA = 'mbg-v100';
 async function cekVersiNta() { try { const t = await (await fetch('sw.js?cek=' + Date.now(), { cache: 'no-store' })).text(), v = (t.match(/mbg-v\d+/) || [])[0];
   if (!v || v === VERSI_NTA || document.getElementById('versiBaru')) return;
   const d = document.createElement('div'); d.id = 'versiBaru';
