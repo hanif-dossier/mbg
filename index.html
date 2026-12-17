@@ -1176,27 +1176,40 @@ function lepasInvoice(daftar, invoice = INVOICE) {
     const k = kunciB(x.barang) + '|' + satuanKunci(x.satuan), e = peta[k] ||= { barang: x.barang, satuan: x.satuan || '', modal: +x.modal || 0, qty: 0, nota: 0, terakhir: '' };
     e.qty += qtyMilik(x); e.nota++; if ((v.tanggal || '') > e.terakhir) e.terakhir = v.tanggal; if (+x.modal) e.modal = +x.modal; }
   return Object.values(peta).sort((a, b) => b.nota - a.nota || a.barang.localeCompare(b.barang)); }
-function keluarInvoice(daftar) {
+function keluarInvoice(daftar, invoice = INVOICE) {
   const out = [];
-  for (const v of INVOICE) for (const x of hitungInv(v).b.filter(x => qtyMilik(x) > 0)) {
+  for (const v of invoice) for (const x of hitungInv(v).b.filter(x => qtyMilik(x) > 0)) {
     const b = cocokStok(daftar, x.barang, x.satuan);
     if (b && b.stokSejak && (v.tanggal || '') < b.stokSejak) continue;   // 15 Nov 2026: barang yang baru jadi barang stok sesudah tanggal invoice tetap beli langsung jual
     if (b) out.push({ id: 'inv:' + v.id + ':' + x.barang, kode: b.kode, jenis: 'keluar', jumlah: qtyMilik(x) * (faktorB(b, x.satuan) || 1), tgl: v.tanggal, ket: `invoice ${judulOutlet(v.outlet)} nota ${nomorNota(v.nomor)}${qtyTitip(x) ? ' (tanpa titipan ' + angkaID(qtyTitip(x)) + ')' : ''}`, dibuat: v.dibuat || '', inv: v.id });
   }
   return out;
 }
-function stokKini() { const I = INDUK(); if (!I) return stokLama();
+// FIFO: lapisan stok per barang. Kekurangan (stok minus) dicatat di b.minus dan ditutup belanja berikutnya.
+const nilaiLapis = b => b.lapis.reduce((a, l) => a + l.q * l.h, 0), jmlLapis = b => b.lapis.reduce((a, l) => a + l.q, 0);
+function ambilLapis(b, j) { let biaya = 0; while (j > 1e-9 && b.lapis.length) { const l = b.lapis[0], t = Math.min(l.q, j); biaya += t * l.h; l.q -= t; j -= t; if (l.q <= 1e-9) b.lapis.shift(); } return { biaya, sisa: j }; }
+function fifoMasuk(b, j, h) { if (b.minus > 0) { const o = Math.min(b.minus, j); b.minus -= o; j -= o; } if (j > 1e-9) b.lapis.push({ q: j, h, tgl: b._tgl }); }
+function fifoKeluar(b, j) { const r = ambilLapis(b, j); if (r.sisa > 1e-9) { b.minus += r.sisa; r.biaya += r.sisa * (+b.harga || 0); } return r.biaya; }
+function fifoSet(b, T) { if (T <= 0) { b.lapis = []; b.minus = Math.max(0, -T); return; } b.minus = 0; const S = jmlLapis(b);
+  if (T < S) ambilLapis(b, S - T); else if (T > S + 1e-9) b.lapis.push({ q: T - S, h: +b.harga || 0, tgl: b._tgl }); }
+let INGAT_STOK = null;
+function stokKini(invoice = INVOICE) { const kunci = [STOK, STOK && STOK.gerak, STOK && STOK.gerak && STOK.gerak.length, STOK && STOK.induk, INDUK() && INDUK().barang, INVOICE, INVOICE && INVOICE.length];
+  if (invoice === INVOICE && INGAT_STOK && INGAT_STOK.kunci.every((k, i) => k === kunci[i])) return INGAT_STOK.hasil;
+  const hasil = hitungStokKini(invoice); if (invoice === INVOICE) { INGAT_STOK = { kunci, hasil }; setTimeout(() => { INGAT_STOK = null; }, 0); } return hasil; }
+function hitungStokKini(invoice) { const I = INDUK(); if (!I) return stokLama();
   const daftar = I.barang.filter(b => b.jenis !== 'langsung').map(b => ({ ...b, stok: +b.stok || 0, stokAwal: +b.stok || 0, riwayat: [], belanjaApp: false, dariExcel: false, induk: true }));
   const peta = Object.fromEntries(daftar.map(b => [b.kode, b]));
   // hanya catatan sesudah hitung gudang: tanggal sesudahnya, atau tanggal yang sama tetapi dibuat sesudah daftar disusun
   const sesudah = x => x.tgl > I.tgl || (x.tgl === I.tgl && (x.dibuat || '') > (I.dibuat || ''));
-  const gerak = [...STOK.gerak.map(x => ({ ...x, app: true })), ...keluarInvoice(daftar)].filter(x => peta[x.kode] && sesudah(x))
+  for (const b of daftar) { b.hargaAwal = +b.harga || 0; b.lapis = b.stok > 0 ? [{ q: b.stok, h: b.hargaAwal, tgl: I.tgl }] : []; b.minus = b.stok < 0 ? -b.stok : 0; b.nilaiAwal = nilaiLapis(b); }
+  const gerak = [...STOK.gerak.map(x => ({ ...x, app: true })), ...keluarInvoice(daftar, invoice)].filter(x => peta[x.kode] && sesudah(x))
     .sort((a, b) => a.tgl.localeCompare(b.tgl) || (a.dibuat || '').localeCompare(b.dibuat || ''));
-  for (const x of gerak) { const b = peta[x.kode];
-    if (x.jenis === 'beli') { b.stok += x.jumlah; if (x.harga && !(b.hargaDiubah && (x.dibuat || x.tgl) < b.hargaDiubah)) { b.harga = x.harga; b.belanjaApp = true; } }   // harga yang diisi pemilik di Data barang menang atas belanja yang lebih lama
-    else if (x.jenis === 'keluar') b.stok -= x.jumlah; else if (x.jenis === 'set') b.stok = x.jumlah;
-    b.riwayat.push(x); }
-  for (const b of daftar) { b.stok = Math.round(b.stok * 1000) / 1000; b.status = b.stok <= 0 ? 'HABIS' : b.stok <= (+b.minimum || 0) ? 'MENIPIS' : 'AMAN'; b.nilai = Math.round(Math.max(0, b.stok) * (+b.harga || 0)); }
+  for (const x of gerak) { const b = peta[x.kode]; b._tgl = x.tgl;
+    if (x.jenis === 'beli') { const lama = b.hargaDiubah && (x.dibuat || x.tgl) < b.hargaDiubah;   // harga yang diisi pemilik di Data barang menang atas belanja yang lebih lama
+      b.stok += x.jumlah; if (x.harga && !lama) { b.harga = x.harga; b.belanjaApp = true; } fifoMasuk(b, x.jumlah, lama ? b.hargaAwal : (+x.harga || +b.harga || 0)); }
+    else if (x.jenis === 'keluar') { b.stok -= x.jumlah; x.hpp = fifoKeluar(b, x.jumlah); } else if (x.jenis === 'set') { b.stok = x.jumlah; fifoSet(b, x.jumlah); }
+    x.nilaiSesudah = nilaiLapis(b); b.riwayat.push(x); }
+  for (const b of daftar) { b.stok = Math.round(b.stok * 1000) / 1000; b.status = b.stok <= 0 ? 'HABIS' : b.stok <= (+b.minimum || 0) ? 'MENIPIS' : 'AMAN'; b.nilai = Math.round(nilaiLapis(b)); b.hargaKeluar = b.lapis.length ? b.lapis[0].h : +b.harga || 0; }
   return { barang: daftar, gerak, patokan: I.tgl, induk: I, langsung: I.barang.filter(b => b.jenis === 'langsung'), nilai: daftar.reduce((a, b) => a + b.nilai, 0), habis: daftar.filter(b => b.status === 'HABIS').length, menipis: daftar.filter(b => b.status === 'MENIPIS').length }; }
 // cara lama (sebelum 10 Okt 2026): daftar dari berkas Excel stok ditambah barang yang dibuat di aplikasi
 function stokLama() {
@@ -1300,7 +1313,7 @@ function vStok(el) {
 </td>
       <td class="angka">${esc(teksStok(b))}</td><td class="angka redup">${esc(angkaStok(b.minimum))} <span class="samar">${esc(b.satuan)}</span></td>
       <td><span class="pil ${b.status === 'HABIS' ? 'merah' : b.status === 'MENIPIS' ? 'kunyit' : 'hijau'}">${b.status === 'HABIS' ? 'Habis' : b.status === 'MENIPIS' ? 'Menipis' : 'Aman'}</span></td>
-      <td class="angka redup">${esc(rp(b.harga))}<div class="samar" style="font-size:11px">per ${esc(b.satuan)}${b.belanjaApp ? ', belanja terakhir' : ''}</div></td><td class="angka">${esc(rp(b.nilai))}</td><td class="angka"><button class="tombol kecil" data-ubahstok="${esc(b.kode)}" style="padding:3px 10px;font-size:11.5px">${f.buka === b.kode ? 'Tutup' : 'Ubah'}</button></td></tr>`
+      <td class="angka redup">${esc(rp(b.harga))}<div class="samar" style="font-size:11px">per ${esc(b.satuan)}${b.belanjaApp ? ', belanja terakhir' : ''}</div>${b.stok > 0 && b.hargaKeluar != null && Math.round(b.hargaKeluar) !== Math.round(+b.harga || 0) ? `<div style="font-size:11px;color:var(--kunyit)">keluar dulu: stok lama ${esc(rp(Math.round(b.hargaKeluar)))}</div>` : ''}</td><td class="angka">${esc(rp(b.nilai))}</td><td class="angka"><button class="tombol kecil" data-ubahstok="${esc(b.kode)}" style="padding:3px 10px;font-size:11.5px">${f.buka === b.kode ? 'Tutup' : 'Ubah'}</button></td></tr>`
     : `<tr ${atrCari(b)}><td><b>${esc(b.nama)}</b>${b.dariExcel ? '' : ' <span class="pil" style="font-size:10.5px;padding:2px 8px">baru</span>'}
 </td>
       <td class="angka">${esc(angkaStok(b.stok))} <span class="samar">${esc(b.satuan)}</span></td><td class="angka redup">${esc(angkaStok(b.minimum))}</td>
@@ -2489,8 +2502,8 @@ function piutangPer(t) { const H = [], DT = danaDapur(t), pakaiT = v => { const 
   return H; }
 // persediaan pada tanggal t: stok awal ditambah gerak sampai t, dinilai harga beli terakhir
 function stokPer(t) { const I = INDUK(), S = I && t < I.tgl ? stokLama() : stokKini(); if (S.patokan && t < S.patokan) return null;
-  const rinci = S.barang.map(b => { let q = b.stokAwal || 0; for (const x of b.riwayat) { if (x.tgl > t) break; if (x.jenis === 'beli') q += x.jumlah; else if (x.jenis === 'keluar') q -= x.jumlah; else if (x.jenis === 'set') q = x.jumlah; }
-    return { nama: b.nama, satuan: b.satuan, q, teks: S.induk ? teksStok(b, q) : '', nilai: Math.round(Math.max(0, q) * (+b.harga || 0)) }; }).filter(x => x.nilai > 0).sort((a, b) => b.nilai - a.nilai);
+  const rinci = S.barang.map(b => { let q = b.stokAwal || 0, nv = b.nilaiAwal; for (const x of b.riwayat) { if (x.tgl > t) break; if (x.jenis === 'beli') q += x.jumlah; else if (x.jenis === 'keluar') q -= x.jumlah; else if (x.jenis === 'set') q = x.jumlah; nv = x.nilaiSesudah; }
+    return { nama: b.nama, satuan: b.satuan, q, teks: S.induk ? teksStok(b, q) : '', nilai: Math.round(S.induk && nv != null ? nv : Math.max(0, q) * (+b.harga || 0)) }; }).filter(x => x.nilai > 0).sort((a, b) => b.nilai - a.nilai);
   return { nilai: jmlLK(rinci, x => x.nilai), rinci }; }
 // dana lebih dapur (uang dapur yang dititipkan dan belum terpakai) pada tanggal t
 function danaPer(t) { return Object.values(danaDapur(t)).map(o => ({ outlet: o.outlet, sisa: Math.max(0, o.sisa) })).filter(o => o.sisa > 0); }
@@ -3280,12 +3293,15 @@ function editorInvoice(el) {
   $('#bTambah').onclick = () => { v.baris.push(barisKosong()); ulang(); setTimeout(() => { const i = $$('#tBaris input[data-k="barang"]').pop(); if (i) i.focus(); }, 30); };
   v.baris.forEach(x => { if (x.titip) { x.titipQty = +x.qty || 0; delete x.titip; } });
   const tb = $('#tBaris');
-  tb.addEventListener('input', e => { const t = e.target, i = +t.dataset.i, k = t.dataset.k; if (k == null || !v.baris[i] || t.type === 'checkbox') return; v.baris[i][k] = t.value;
+  tb.addEventListener('input', e => { const t = e.target, i = +t.dataset.i, k = t.dataset.k; if (k == null || !v.baris[i] || t.type === 'checkbox') return; v.baris[i][k] = t.value; if (k === 'modal') delete v.baris[i]._modalFifo;
     if (k === 'titipQty') { const x = v.baris[i]; if (+x.titipQty > 0 && !x.titipDari) x.titipDari = 'dapur'; const sel = t.parentElement.querySelector('select'); if ((+x.titipQty > 0) !== !!sel) { ulang(); return; } }
     segar(); });
   tb.addEventListener('focusin', e => { const t = e.target; if (t.dataset.k !== 'satuan' || !t.value) return; t.dataset.lama = t.value; t.placeholder = t.value; t.value = ''; });
   tb.addEventListener('focusout', e => { const t = e.target; if (t.dataset.k !== 'satuan') return; if (!t.value && t.dataset.lama) t.value = t.dataset.lama; delete t.dataset.lama; t.placeholder = ''; });
   tb.addEventListener('change', e => { const t = e.target, i = +t.dataset.i;
+    if (['qty', 'satuan', 'titipQty'].includes(t.dataset.k)) { let ubah = false;
+      v.baris.forEach((x, j) => { if (!x._modalFifo) return; const mf = modalFifo(v, x); if (mf != null && mf !== +x.modal) { x.modal = mf; const inp = $(`#tBaris [data-i="${j}"][data-k="modal"]`); if (inp) inp.value = mf; ubah = true; } });
+      if (ubah) segar(); return; }
     if (t.dataset.k !== 'barang') return;
     // nama barang yang memuat kata "titip" langsung ditandai titipan
     if (/titip/i.test(v.baris[i].barang) && !(+v.baris[i].titipQty) && +v.baris[i].qty) { v.baris[i].titipQty = +v.baris[i].qty; v.baris[i].titipDari ||= 'dapur'; ulang(); return; }
@@ -3293,7 +3309,8 @@ function editorInvoice(el) {
     { const dl = t.closest('tr') && t.closest('tr').querySelector('datalist[id^="dlSat"]'); if (dl) dl.innerHTML = opsiSatuan(v.baris[i].barang); }
     const x = v.baris[i], inf = infoBarang(v.outlet, x.barang, x.satuan); if (!inf) return;
     // hanya kotak yang masih kosong yang diisi, supaya ketikan pemilik tidak tertimpa
-    if (!x.satuan) x.satuan = inf.satuan; if (!+x.harga) x.harga = inf.harga || ''; if (!+x.modal) x.modal = inf.modal || '';
+    if (!x.satuan) x.satuan = inf.satuan; if (!+x.harga) x.harga = inf.harga || '';
+    { const mf = modalFifo(v, x); if (mf != null) { if (!+x.modal || x._modalFifo) { x.modal = mf; x._modalFifo = true; } } else if (!+x.modal) x.modal = inf.modal || ''; }
     const tr = t.closest('tr'); const fp = tr.querySelector('[data-k="fee"]'); if (fp) fp.placeholder = inf.fee ? String(inf.fee) : ''; for (const k of ['satuan', 'harga', 'modal']) { const inp = tr.querySelector(`[data-k="${k}"]`); if (inp) inp.value = x[k] ?? ''; }
     segar(); });
   tb.addEventListener('click', e => { const b = e.target.closest('[data-hapus]'); if (!b) return; v.baris.splice(+b.dataset.hapus, 1); if (!v.baris.length) v.baris.push(barisKosong()); ulang(); });
@@ -3319,7 +3336,7 @@ function editorInvoice(el) {
         return dialogHubungStok(lepas, () => { segar(); if (!lepasInvoice(stokKini().barang, [v]).length) $('#bSimpan').click(); }); }
       const SB = stokBarisInvoice(v), kurang = []; SB.forEach(r => { if (r && !r.semuaTitip && (r.kurang || (r.habis && r.perlu > 0)) && !kurang.some(k => k.b.kode === r.b.kode)) kurang.push(r); });
       if (kurang.length && !confirm(`Stok di gudang tidak cukup:\n${kurang.map(r => `- ${r.b.nama}: gudang ${teksStok(r.b, Math.max(0, r.ada))}, nota ini butuh ${teksStok(r.b, r.perlu)}`).join('\n')}\n\nKalau barangnya sebenarnya ada, catat dulu belanjanya di Stok supaya angkanya benar.\nTetap simpan invoice?`)) return; }
-    const data = { ...v, baris: h.b.map(({ tgl, ...x }) => { if (!(+x.titipQty > 0)) delete x.titipQty; else x.titipQty = Math.min(+x.titipQty, +x.qty); return x; }), total: h.total, fee: h.fee, titip: h.titip, omzet: h.omzet, dibuat: v.dibuat || new Date().toISOString() }; delete data._dari; delete data._tampil; delete data._cakupan;
+    const data = { ...v, baris: h.b.map(({ tgl, _modalFifo, ...x }) => { if (!(+x.titipQty > 0)) delete x.titipQty; else x.titipQty = Math.min(+x.titipQty, +x.qty); return x; }), total: h.total, fee: h.fee, titip: h.titip, omzet: h.omzet, dibuat: v.dibuat || new Date().toISOString() }; delete data._dari; delete data._tampil; delete data._cakupan;
     if (!OUTLET_FEE.includes(v.outlet)) delete data.mitra;
     try { const r = await rpc('mbg_invoice_simpan', { p_token: sesi.baca().token, p_data: data }); if (!r.ok) return pesan(r.pesan || 'Gagal menyimpan.', true);
       data.id = r.id; INVOICE = [data, ...INVOICE.filter(x => x.id !== r.id)].sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
@@ -3364,6 +3381,12 @@ function pilihanSatuan(nama) { const k = kunciB(nama || ''), I = INDUK(), out = 
   if (k) for (const v of INVOICE) for (const x of v.baris || []) if (x.satuan && kunciB(x.barang || '') === k) out.push(String(x.satuan).trim());
   const lihat = new Set(); return [...out, ...SATUAN_UMUM].filter(u => { const kk = String(u).toLowerCase(); if (!u || lihat.has(kk)) return false; lihat.add(kk); return true; }); }
 const opsiSatuan = nama => pilihanSatuan(nama).map(u => `<option value="${esc(u)}">`).join('');
+function modalFifo(v, x) { if (!INDUK() || !x || !String(x.barang || '').trim()) return null;
+  const id = v.id || '__baru', SK = stokKini([...INVOICE.filter(z => z.id !== v.id), { ...v, id }]), b = cocokStok(SK.barang, x.barang, x.satuan);
+  if (!b || (b.stokSejak && (v.tanggal || '') < b.stokSejak)) return null; const f = faktorB(b, x.satuan) || 1;
+  const G = SK.gerak.filter(g => g.jenis === 'keluar' && g.inv === id && g.kode === b.kode), q = jmlLK(G, g => g.jumlah), biaya = jmlLK(G, g => g.hpp || 0);
+  if (q > 0) return Math.round(biaya / q * f);
+  return Math.round((b.lapis.length ? b.lapis[0].h : +b.harga || 0) * f); }   // jumlah belum diisi: harga lapisan tertua
 // stok gudang untuk tiap baris invoice v (urutan sama dengan v.baris); null = bukan barang stok
 function stokBarisInvoice(v, SK = stokKini()) { const dulu = {}, pakai = {};
   for (const g of SK.gerak) if (g.inv === v.id && g.jenis === 'keluar') dulu[g.kode] = (dulu[g.kode] || 0) + g.jumlah;
@@ -3718,7 +3741,7 @@ muat().catch(e => { akar.innerHTML = `<div class="masuk"><div class="kotak"><h1>
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 // 23 Okt 2026 (pemilik: "masih tetap sama" setelah perubahan dipasang): aplikasi yang sudah terbuka/terpasang memeriksa
 // versi di server saat dibuka lagi dan tiap 5 menit. Kalau berbeda, muncul tombol "Perbarui NTA" (muat ulang tanpa salinan lama).
-const VERSI_NTA = 'mbg-v100';
+const VERSI_NTA = 'mbg-v102';
 async function cekVersiNta() { try { const t = await (await fetch('sw.js?cek=' + Date.now(), { cache: 'no-store' })).text(), v = (t.match(/mbg-v\d+/) || [])[0];
   if (!v || v === VERSI_NTA || document.getElementById('versiBaru')) return;
   const d = document.createElement('div'); d.id = 'versiBaru';
